@@ -32,6 +32,31 @@ jobs:
           CLIPASK_NO_START: "1"
         run: ./install.ps1
 
+      - name: Install the way users do, with iex
+        shell: powershell
+        env:
+          CLIPASK_ZIP: https://github.com/${{ github.repository }}/archive/${{ github.sha }}.zip
+          CLIPASK_NO_START: "1"
+        run: Get-Content .\install.ps1 -Raw | Invoke-Expression
+
+      - name: The clipask command works and is on the PATH
+        shell: powershell
+        env:
+          CLIPASK_ZIP: https://github.com/${{ github.repository }}/archive/${{ github.sha }}.zip
+          CLIPASK_NO_START: "1"
+        run: |
+          $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+          if ($userPath -notlike "*\.clipask\bin*") { throw "clipask is not on the PATH: $userPath" }
+          & "$env:USERPROFILE\.clipask\bin\clipask.cmd"
+          if ($LASTEXITCODE -ne 0) { throw "clipask failed" }
+
+      - name: The short address works (manual runs only, after publishing)
+        if: github.event_name == 'workflow_dispatch'
+        shell: powershell
+        env:
+          CLIPASK_NO_START: "1"
+        run: irm dhrruwa.github.io/clipask/win | iex
+
       - name: Test ClipAsk
         shell: powershell
         run: '& "$env:USERPROFILE\.clipask\.venv\Scripts\python.exe" tests\windows_smoke.py'

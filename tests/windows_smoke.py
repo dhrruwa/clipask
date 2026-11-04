@@ -90,6 +90,13 @@ def test_basics():
     clipboard.set_clipboard_text(text)
     check("clipboard round trip", clipboard.get_clipboard_text().replace("\r\n", "\n") == text)
 
+    # A real HTTPS call: this proves certificates and networking work.
+    try:
+        ai_client.ask("groq", ai_client.PROVIDERS["groq"].default_model, "bad-key", "hi")
+        check("wrong key is rejected", False)
+    except ai_client.AIError as error:
+        check("wrong key is rejected over the real network", "rejected" in str(error), str(error).splitlines()[0])
+
     settings.set_start_at_login(True)
     import winreg
 

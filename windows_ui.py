@@ -33,7 +33,7 @@ from ctypes import wintypes
 from tkinter import font as tkfont
 
 import pystray
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageTk
 
 import ai_client
 import assistant
@@ -135,15 +135,19 @@ class Popup:
 
         body = tk.Frame(window)
         body.pack(side="top", fill="both", expand=True, padx=margin, pady=(margin, 0))
-        scrollbar = tk.Scrollbar(body)
-        scrollbar.pack(side="right", fill="y")
+        # The scrollbar sits in a fixed-width slot, so that hiding it doesn't
+        # change the width of the text.
+        slot = tk.Frame(body, width=int(17 * ui.scale))
+        slot.pack(side="right", fill="y")
+        slot.pack_propagate(False)
+        self.scrollbar = tk.Scrollbar(slot)
         self.font = tkfont.Font(family="Segoe UI", size=11)
         self.text = tk.Text(
             body, wrap="word", font=self.font, relief="flat", highlightthickness=0,
-            yscrollcommand=scrollbar.set, state="disabled", background=window.cget("background"),
+            yscrollcommand=self._update_scrollbar, state="disabled", background=window.cget("background"),
         )
         self.text.pack(side="left", fill="both", expand=True)
-        scrollbar.config(command=self.text.yview)
+        self.scrollbar.config(command=self.text.yview)
         self.normal_color = self.text.cget("foreground")
 
         # A read-only text box still needs the focus for selecting and Ctrl+C.
@@ -187,6 +191,14 @@ class Popup:
         """Copy the whole answer (the Copy button)."""
         self._copy(self.answer)
 
+    def _update_scrollbar(self, first, last):
+        """Called as the text scrolls. Only show the scrollbar if it's needed."""
+        self.scrollbar.set(first, last)
+        if float(first) <= 0 and float(last) >= 1:
+            self.scrollbar.pack_forget()
+        else:
+            self.scrollbar.pack(fill="both", expand=True)
+
     def _size_for_text(self):
         scale = self.ui.scale
         width = int(WIDTH * scale)
@@ -208,7 +220,7 @@ class Popup:
         right = left + (root.winfo_vrootwidth() or root.winfo_screenwidth())
         bottom = top + (root.winfo_vrootheight() or root.winfo_screenheight())
         x = min(max(mouse_x - width // 2, left + 8), right - width - 8)
-        y = min(max(mouse_y + 16, top + 8), bottom - height - 60)
+        y = min(max(mouse_y + 16, top + 8), bottom - height - int(100 * self.ui.scale))  # above the taskbar
         return x, y
 
     def _window_handle(self):
@@ -242,6 +254,8 @@ class WindowsUI:
         self.root.withdraw()
         self.root.title("ClipAsk")
         self.scale = self.root.winfo_fpixels("1i") / 96
+        self._window_icon = ImageTk.PhotoImage(_make_icon(IDLE_COLOR))
+        self.root.iconphoto(True, self._window_icon)  # True: for all our windows
         self._tasks = queue.Queue()
         self._dialog_open = False
         self.focus = FocusKeeper()

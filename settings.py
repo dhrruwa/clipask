@@ -249,7 +249,8 @@ def set_start_at_login(enabled):
     """Turn "Start at Login" on or off."""
     try:
         if IS_WINDOWS:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WINDOWS_RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+            # CreateKeyEx also opens the list if it already exists.
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, WINDOWS_RUN_KEY, 0, winreg.KEY_ALL_ACCESS) as key:
                 if enabled:
                     winreg.SetValueEx(key, WINDOWS_RUN_NAME, 0, winreg.REG_SZ, _windows_launch_command())
                 elif is_start_at_login_enabled():

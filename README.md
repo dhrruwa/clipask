@@ -1,13 +1,19 @@
 # ClipAsk
 
-A tiny macOS menu-bar app: copy a question, click where you want the answer, press **Control + Option + A** (⌃⌥A), and ClipAsk types an AI's answer there at 25 words per minute. It can show answers in a small floating window instead.
+A tiny menu-bar (Mac) and tray (Windows) app: copy a question, click where you want the answer, press the shortcut, and ClipAsk types an AI's answer there at the speed you choose. It can show answers in a small floating window instead.
 
-- Lives in the menu bar (no Dock icon). The menu-bar title shows **Thinking…** while it waits for the AI, then **Typing… 0:48** (time left) while it types.
-- Press **⌃⌥A** again to stop typing.
+| | Mac | Windows |
+|---|---|---|
+| **Install** | `curl -sL dhrruwa.github.io/clipask \| sh` | `irm dhrruwa.github.io/clipask/win \| iex` |
+| **Shortcut** | **⌃⌥A** (Control + Option + A) | **Ctrl + Alt + A** |
+| **Where it lives** | The menu bar. The title shows **Thinking…**, then **Typing… 0:48**. | A tray icon near the clock. It turns orange while busy; hover over it to see the status. |
+| **API keys are stored in** | macOS Keychain | Windows Credential Manager |
+
+- Press the shortcut again to stop typing.
 - Works with **Google Gemini** and **Groq** (both have free tiers), or **OpenAI** and **Anthropic (Claude)** (paid). You choose in the menu.
 - If the chosen service is overloaded, ClipAsk automatically asks the other free one (Gemini ↔ Groq), as long as you've saved a key for it.
-- Your API key is stored in the **macOS Keychain**, never in a plain file.
-- Errors always appear in a small floating window, never typed into your document. The window scrolls if the text is long. **Esc** closes it, **⌘C** or the **Copy** button copies it.
+- API keys are never stored in a plain file.
+- Errors always appear in a small floating window, never typed into your document. The window scrolls if the text is long. **Esc** closes it; the **Copy** button or the copy shortcut copies it.
 
 ## Quick start: one command on any Mac
 
@@ -38,22 +44,65 @@ From then on, typing **`clipask`** in any new Terminal window updates ClipAsk fr
 
 The rest of this README covers the same setup step by step, and how to build a standalone `ClipAsk.app`.
 
+## Quick start: one command on Windows
+
+Open **PowerShell** (press the Windows key, type `PowerShell`, press Enter) and paste:
+
+```powershell
+irm dhrruwa.github.io/clipask/win | iex
+```
+
+`irm` downloads the installer and `| iex` runs it. If that address ever doesn't work, the long form does the same:
+`irm https://raw.githubusercontent.com/dhrruwa/clipask/main/install.ps1 | iex`
+
+This installs Python if the PC doesn't have it (with `winget`), downloads ClipAsk into `%USERPROFILE%\.clipask`, and installs what it needs. If this PC has no API key saved yet, it asks you to paste one (right-click pastes in PowerShell). What you paste stays hidden and is saved in the Windows Credential Manager. It then starts ClipAsk and adds a short **`clipask`** command. Windows needs no special permissions.
+
+ClipAsk's icon, a blue speech bubble, appears near the clock. If you can't see it, click the small **^** arrow there; you can drag the icon out so it's always visible. **Right-click** it for the menu.
+
+To use it: copy a question, click where you want the answer, and press **Ctrl + Alt + A**.
+
+From then on, typing **`clipask`** in any new PowerShell or Command Prompt window updates ClipAsk from GitHub and (re)starts it.
+
+Things that are different on Windows:
+
+- **Status:** the icon turns orange while ClipAsk is thinking or typing. Hover over it to see **Thinking…** or the time left.
+- **Copying on an iPhone doesn't reach Windows.** Apple's Universal Clipboard only works between Apple devices, so copy the question on the PC.
+- **It can't type into a window running as Administrator,** because of a Windows security rule. It won't show an error; nothing appears in that window.
+- **Ctrl + Alt + A may clash on some keyboards.** On some non-US layouts, Ctrl + Alt acts like AltGr and types special letters. To change the shortcut, see Troubleshooting.
+- **Antivirus:** a program that watches for a shortcut and types can look suspicious to antivirus tools. Running it the way the installer does usually avoids this, but if your antivirus objects, allow `.clipask\.venv\Scripts\pythonw.exe`.
+- **Start at Login** works right away from the menu, with no extra permission steps.
+- Messages and errors go to `%APPDATA%\ClipAsk\ClipAsk.log`. Settings are in `%APPDATA%\ClipAsk\settings.json`.
+
+To make a single `ClipAsk.exe`, run this in the `.clipask` folder (it has to be built on Windows):
+
+```powershell
+.venv\Scripts\pip install pyinstaller
+.venv\Scripts\pyinstaller --noconsole --onefile --name ClipAsk --hidden-import pystray._win32 --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 --hidden-import keyring.backends.Windows app.py
+```
+
 ## What's in the folder
 
 | File | What it does |
 |---|---|
-| `app.py` | The main program. It builds the menu-bar menu and connects the other modules. Run this. |
-| `hotkey.py` | Watches the keyboard for ⌃⌥A using `pynput`. |
-| `clipboard.py` | Reads and writes the clipboard (using the built-in `pbpaste` / `pbcopy`). |
-| `ai_client.py` | Sends the question to OpenAI / Anthropic / Gemini and turns errors into readable messages. |
+| `app.py` | The program you start. It picks the Mac or Windows version. |
+| `assistant.py` | The shared brain: asking the AI, the backup, typing, and changing settings. Start reading here. |
+| `mac_ui.py` | The Mac menu-bar item, menu and dialogs (using `rumps`). |
+| `popup.py` | The Mac floating window (Copy / Close buttons, scrolling, Esc to close). |
+| `windows_ui.py` | The Windows tray icon and menu (using `pystray`), floating window and dialogs (using `tkinter`). |
+| `hotkey.py` | Watches the keyboard for the shortcut using `pynput`. |
+| `clipboard.py` | Reads and writes the clipboard. |
+| `ai_client.py` | Sends the question to the AI services and turns errors into readable messages. |
 | `typist.py` | Types the answer into the app you're using, at the chosen words-per-minute speed, using `pynput`. |
-| `popup.py` | The floating window for errors, or for answers if you choose "Show in Popup" (Copy / Close buttons, scrolling, Esc to close). |
-| `settings.py` | Saves your provider, model, system prompt, output choice and typing speed, keeps API keys in the Keychain, and handles Start at Login. |
+| `settings.py` | Saves your settings, keeps API keys in the system's password store, and handles Start at Login. |
+| `single_copy.py` | Runs ClipAsk in the background, and makes sure only one copy runs. |
 | `setup.py` | Instructions for `py2app` to build `ClipAsk.app`. |
-| `install.sh` | The one-command installer: downloads or updates ClipAsk, sets it up, adds the `clipask` command and starts it. |
-| `docs/index.html` | The short starter script served at `dhrruwa.github.io/clipask` (GitHub Pages). It just runs `install.sh`. |
+| `install.sh`, `install.ps1` | The one-command installers for Mac and Windows. |
+| `docs/` | The short starter scripts served at `dhrruwa.github.io/clipask` (GitHub Pages). They just run the installers. |
+| `tests/windows_smoke.py` | Tests the Windows version on a real Windows machine, through GitHub Actions (`.github/workflows/windows.yml`). |
 
 Every module starts with a plain-English explanation of how it works.
+
+The sections below cover the Mac version step by step.
 
 ## 1. Set up and run
 
@@ -199,6 +248,7 @@ Tips:
 - **"The model … wasn't found".** Change the model name in the menu.
 - **"didn't answer within 20 seconds".** Try a shorter question or a faster model. To change the limit, edit `TIMEOUT_SECONDS` in `ai_client.py`.
 - **Different shortcut.** Edit `_HOTKEY_MODIFIERS` and `_KEY_CODE_A` in `hotkey.py`, plus `HOTKEY_LABEL` for the menu text.
+- **ClipAsk won't start on Windows.** Look in `%APPDATA%\ClipAsk\ClipAsk.log` for the reason.
 
 ## Privacy
 
@@ -210,3 +260,5 @@ When you press ⌃⌥A, the text on your clipboard is sent to the provider you c
 2. Delete `ClipAsk.app` and `~/Library/Application Support/ClipAsk`. If you used the one-command install, also delete the `~/.clipask` folder and the ClipAsk lines at the end of `~/.zshrc`.
 3. Remove the "ClipAsk" items in **Keychain Access**.
 4. Remove ClipAsk from the Input Monitoring and Accessibility lists.
+
+On Windows: quit ClipAsk, turn off **Start at Login**, then delete the `%USERPROFILE%\.clipask` and `%APPDATA%\ClipAsk` folders. In **Credential Manager**, remove the ClipAsk entries under Windows Credentials.
