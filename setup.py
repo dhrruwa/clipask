@@ -37,6 +37,8 @@ OPTIONS = {
         "idna",
         "urllib3",
     ],
+    # The Windows-only parts have no place in the Mac app.
+    "excludes": ["windows_ui", "pystray", "PIL", "pyperclip", "tkinter"],
 }
 
 setup(

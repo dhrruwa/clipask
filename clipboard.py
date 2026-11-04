@@ -1,22 +1,28 @@
 """
-clipboard.py - reading and writing the Mac clipboard.
+clipboard.py - reading and writing the clipboard.
 
 What this module does, in simple words:
-    The "clipboard" is the invisible place where text goes when you press ⌘C.
+    The "clipboard" is the invisible place where text goes when you copy.
     Every Mac comes with two tiny command-line tools for it:
 
         pbpaste  -> prints whatever text is on the clipboard
         pbcopy   -> puts text onto the clipboard
 
     We run those tools from Python using the built-in `subprocess` module,
-    so there is nothing extra to install.
+    so there is nothing extra to install. Windows has no such tools, so
+    there we use the small `pyperclip` library instead.
 
 If the clipboard holds something that isn't text (an image, a file),
-pbpaste prints nothing, so get_clipboard_text() returns "".
+get_clipboard_text() returns "".
 """
 
 import os
 import subprocess
+import sys
+
+IS_WINDOWS = sys.platform == "win32"
+if IS_WINDOWS:
+    import pyperclip
 
 # Full paths, so the tools are found even when ClipAsk starts at login
 # (programs started that way don't always have the usual PATH setting).
@@ -49,6 +55,11 @@ def _utf8_environment():
 
 def get_clipboard_text():
     """Return the text currently on the clipboard ("" if there is none)."""
+    if IS_WINDOWS:
+        try:
+            return pyperclip.paste() or ""
+        except pyperclip.PyperclipException as error:
+            raise ClipboardError(f"Couldn't read the clipboard ({error}).") from error
     try:
         result = subprocess.run(
             [PBPASTE],
@@ -64,6 +75,12 @@ def get_clipboard_text():
 
 def set_clipboard_text(text):
     """Put `text` on the clipboard, replacing what was there."""
+    if IS_WINDOWS:
+        try:
+            pyperclip.copy(text)
+            return
+        except pyperclip.PyperclipException as error:
+            raise ClipboardError(f"Couldn't copy to the clipboard ({error}).") from error
     try:
         subprocess.run(
             [PBCOPY],

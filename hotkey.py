@@ -1,5 +1,6 @@
 """
-hotkey.py - watches the keyboard for the shortcut Control + Option + A.
+hotkey.py - watches the keyboard for the shortcut Control + Option + A
+(on Windows: Ctrl + Alt + A).
 
 What this module does, in simple words:
     The `pynput` library gives us a keyboard "Listener". It runs in its own
@@ -15,7 +16,8 @@ What this module does, in simple words:
 
 Privacy:
     A global shortcut only works if the program can see every key press;
-    that's why macOS asks for the "Input Monitoring" permission. This code
+    that's why macOS asks for the "Input Monitoring" permission (Windows
+    doesn't ask for one). This code
     ignores every key except the shortcut, and never stores or sends them.
 
 Threads:
@@ -24,17 +26,24 @@ Threads:
     work over before touching any windows or menus.
 """
 
-import Quartz
-from ApplicationServices import AXIsProcessTrusted
+import ctypes
+import sys
+
 from pynput import keyboard
 
-# How macOS menus write Control + Option + A.
-HOTKEY_LABEL = "⌃⌥A"
+IS_WINDOWS = sys.platform == "win32"
+if not IS_WINDOWS:
+    import Quartz
+    from ApplicationServices import AXIsProcessTrusted
 
-# The A key on Mac keyboards has the hardware key code 0 ("kVK_ANSI_A").
-# We check it as well as the letter, because holding Option changes the
-# letter the key types (Option + A types "å" on US keyboards).
-_KEY_CODE_A = 0
+# How each system writes the shortcut, and the "copy" shortcut.
+HOTKEY_LABEL = "Ctrl+Alt+A" if IS_WINDOWS else "⌃⌥A"
+COPY_LABEL = "Ctrl+C" if IS_WINDOWS else "⌘C"
+
+# The key code of the A key: 0 on Mac keyboards ("kVK_ANSI_A"), 0x41 on
+# Windows. We check it as well as the letter, because holding Option changes
+# the letter the key types (Option + A types "å" on US keyboards).
+_KEY_CODE_A = 0x41 if IS_WINDOWS else 0
 
 # pynput calls the Option key "alt", and has left/right versions of each.
 _MODIFIER_NAMES = {
@@ -93,7 +102,11 @@ class HotkeyListener:
         if modifier:
             self._held_modifiers.add(modifier)
         elif _is_a_key(key):
-            if self._held_modifiers == _HOTKEY_MODIFIERS and not self._a_is_down:
+            # On Windows we ask the system which keys are held instead of
+            # counting presses ourselves: after Ctrl+Alt+Delete, the "key up"
+            # events never reach us, and plain A would look like the shortcut.
+            held = modifiers_held_now() if IS_WINDOWS else self._held_modifiers
+            if held == _HOTKEY_MODIFIERS and not self._a_is_down:
                 self._on_activate()
             self._a_is_down = True
 
@@ -108,7 +121,33 @@ class HotkeyListener:
 
 
 # ---------------------------------------------------------------------------
-# Permissions
+# Which modifier keys are physically held down right now
+# ---------------------------------------------------------------------------
+
+if IS_WINDOWS:
+    # Windows key codes: Control, Alt, Shift, left and right Windows key.
+    _SYSTEM_MODIFIERS = {0x11: "control", 0x12: "option", 0x10: "shift", 0x5B: "command", 0x5C: "command"}
+    ctypes.windll.user32.GetAsyncKeyState.restype = ctypes.c_short
+else:
+    _SYSTEM_MODIFIERS = {
+        Quartz.kCGEventFlagMaskControl: "control",
+        Quartz.kCGEventFlagMaskAlternate: "option",
+        Quartz.kCGEventFlagMaskShift: "shift",
+        Quartz.kCGEventFlagMaskCommand: "command",
+    }
+
+
+def modifiers_held_now():
+    """Ask the system which modifier keys are down, e.g. {"control", "option"}."""
+    if IS_WINDOWS:
+        is_down = ctypes.windll.user32.GetAsyncKeyState
+        return {name for code, name in _SYSTEM_MODIFIERS.items() if is_down(code) & 0x8000}
+    flags = Quartz.CGEventSourceFlagsState(Quartz.kCGEventSourceStateHIDSystemState)
+    return {name for flag, name in _SYSTEM_MODIFIERS.items() if flags & flag}
+
+
+# ---------------------------------------------------------------------------
+# Permissions (macOS only: Windows doesn't require any for this)
 # ---------------------------------------------------------------------------
 
 
@@ -120,6 +159,8 @@ def has_keyboard_permission():
     pynput's listener. Without them the listener still starts, but macOS
     silently never delivers any key presses to it.
     """
+    if IS_WINDOWS:
+        return True
     try:
         if Quartz.CGPreflightListenEventAccess():  # Input Monitoring
             return True
@@ -134,6 +175,8 @@ def request_keyboard_permission():
     app to the list in System Settings, so you only need to flip the switch.
     macOS shows the prompt once; after that it does nothing.
     """
+    if IS_WINDOWS:
+        return
     try:
         Quartz.CGRequestListenEventAccess()
     except AttributeError:

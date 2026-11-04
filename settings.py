@@ -4,21 +4,24 @@ settings.py - remembers your choices between runs.
 What this module does, in simple words:
     ClipAsk saves two kinds of things, in two different places:
 
-    1. API keys -> the macOS Keychain.
-       The Keychain is the encrypted password store built into macOS (the
-       same one Safari uses). We talk to it with the `keyring` library.
-       Keys are NEVER written to a normal file. You can see them in the
-       "Keychain Access" app: search for "ClipAsk".
+    1. API keys -> the system's password store.
+       On a Mac that's the Keychain, the encrypted store Safari also uses;
+       on Windows it's the Credential Manager. We talk to both with the
+       `keyring` library. Keys are NEVER written to a normal file. You can
+       see them in the "Keychain Access" app, or under "Credential Manager"
+       in Windows: search for "ClipAsk".
 
     2. Everything else (provider, model names, system prompt, whether to
        type the answer or show it in a popup, typing speed) -> a small
        JSON text file:
-           ~/Library/Application Support/ClipAsk/settings.json
+           ~/Library/Application Support/ClipAsk/settings.json   (Mac)
+           %APPDATA%\\ClipAsk\\settings.json                      (Windows)
 
     It also handles "Start at Login". macOS starts programs at login if
     there is a small description file (a "LaunchAgent") for them in
     ~/Library/LaunchAgents. Turning the option on writes that file;
-    turning it off deletes it.
+    turning it off deletes it. Windows keeps its list in the registry
+    instead, under "Run", so there we add or remove an entry.
 """
 
 import json
@@ -35,15 +38,29 @@ from ai_client import PROVIDERS
 
 log = logging.getLogger(__name__)
 
-# Name used for the Keychain entries (one entry per provider).
+IS_WINDOWS = sys.platform == "win32"
+if IS_WINDOWS:
+    import winreg
+
+# Name used for the password-store entries (one entry per provider).
 KEYCHAIN_SERVICE = "ClipAsk"
 
-SUPPORT_FOLDER = os.path.expanduser("~/Library/Application Support/ClipAsk")
+if IS_WINDOWS:
+    KEY_STORE_NAME = "Windows Credential Manager"
+    SUPPORT_FOLDER = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "ClipAsk")
+    LOG_FILE = os.path.join(SUPPORT_FOLDER, "ClipAsk.log")
+else:
+    KEY_STORE_NAME = "macOS Keychain"
+    SUPPORT_FOLDER = os.path.expanduser("~/Library/Application Support/ClipAsk")
+    LOG_FILE = os.path.expanduser("~/Library/Logs/ClipAsk.log")
 SETTINGS_FILE = os.path.join(SUPPORT_FOLDER, "settings.json")
 
 LAUNCH_AGENT_LABEL = "com.clipask.app"
 LAUNCH_AGENT_FILE = os.path.expanduser(f"~/Library/LaunchAgents/{LAUNCH_AGENT_LABEL}.plist")
-LOG_FILE = os.path.expanduser("~/Library/Logs/ClipAsk.log")
+
+# The registry list of programs Windows starts when you log in.
+WINDOWS_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+WINDOWS_RUN_NAME = "ClipAsk"
 
 DEFAULT_PROVIDER = "gemini"
 
@@ -77,23 +94,28 @@ class SettingsError(Exception):
     """A setting couldn't be read or saved. The message is shown to the user."""
 
 
-def _use_macos_keychain():
+def _use_system_key_store():
     """
-    Tell `keyring` to use the macOS Keychain.
+    Tell `keyring` to use the Keychain or the Credential Manager.
 
-    keyring normally finds the Keychain on its own, using information that
-    pip installs alongside it. Inside a packaged .app that information can
-    go missing, so we choose the Keychain explicitly.
+    keyring normally finds them on its own, using information that pip
+    installs alongside it. Inside a packaged app that information can go
+    missing, so we choose explicitly.
     """
     try:
-        from keyring.backends import macOS
+        if IS_WINDOWS:
+            from keyring.backends import Windows
 
-        keyring.set_keyring(macOS.Keyring())
+            keyring.set_keyring(Windows.WinVaultKeyring())
+        else:
+            from keyring.backends import macOS
+
+            keyring.set_keyring(macOS.Keyring())
     except Exception as error:  # fall back to keyring's automatic choice
-        log.warning("Couldn't select the macOS Keychain directly: %s", error)
+        log.warning("Couldn't select the %s directly: %s", KEY_STORE_NAME, error)
 
 
-_use_macos_keychain()
+_use_system_key_store()
 
 
 # ---------------------------------------------------------------------------
@@ -165,7 +187,7 @@ def save_settings(settings):
 
 
 # ---------------------------------------------------------------------------
-# API keys (saved in the macOS Keychain)
+# API keys (saved in the Keychain or Credential Manager)
 # ---------------------------------------------------------------------------
 
 
@@ -174,19 +196,19 @@ def get_api_key(provider):
     try:
         return keyring.get_password(KEYCHAIN_SERVICE, provider) or None
     except KeyringError as error:
-        raise SettingsError(f"Couldn't read the API key from the Keychain.\n\nDetails: {error}") from error
+        raise SettingsError(f"Couldn't read the API key from the {KEY_STORE_NAME}.\n\nDetails: {error}") from error
 
 
 def set_api_key(provider, api_key):
-    """Save (or replace) the API key for `provider` in the Keychain."""
+    """Save (or replace) the API key for `provider` in the password store."""
     try:
         keyring.set_password(KEYCHAIN_SERVICE, provider, api_key)
     except KeyringError as error:
-        raise SettingsError(f"Couldn't save the API key to the Keychain.\n\nDetails: {error}") from error
+        raise SettingsError(f"Couldn't save the API key to the {KEY_STORE_NAME}.\n\nDetails: {error}") from error
 
 
 # ---------------------------------------------------------------------------
-# Start at login (a LaunchAgent file)
+# Start at login (a LaunchAgent file, or a registry entry on Windows)
 # ---------------------------------------------------------------------------
 
 
@@ -202,14 +224,37 @@ def _launch_command():
     return [sys.executable, app_script]
 
 
+def _windows_launch_command():
+    """The command Windows should run at login to start ClipAsk."""
+    if getattr(sys, "frozen", False):  # running as ClipAsk.exe
+        return f'"{sys.executable}"'
+    # pythonw.exe is Python without a black console window.
+    python = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    app_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app.py")
+    return f'"{python}" "{app_script}"'
+
+
 def is_start_at_login_enabled():
+    if IS_WINDOWS:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WINDOWS_RUN_KEY) as key:
+                winreg.QueryValueEx(key, WINDOWS_RUN_NAME)
+            return True
+        except OSError:
+            return False
     return os.path.exists(LAUNCH_AGENT_FILE)
 
 
 def set_start_at_login(enabled):
     """Turn "Start at Login" on or off."""
     try:
-        if enabled:
+        if IS_WINDOWS:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WINDOWS_RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+                if enabled:
+                    winreg.SetValueEx(key, WINDOWS_RUN_NAME, 0, winreg.REG_SZ, _windows_launch_command())
+                elif is_start_at_login_enabled():
+                    winreg.DeleteValue(key, WINDOWS_RUN_NAME)
+        elif enabled:
             agent = {
                 "Label": LAUNCH_AGENT_LABEL,
                 "ProgramArguments": _launch_command(),

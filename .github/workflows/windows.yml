@@ -1,0 +1,49 @@
+# Tests ClipAsk on a real Windows machine, because it's developed on a Mac.
+# It installs ClipAsk with install.ps1, then runs tests/windows_smoke.py.
+# The screenshots it takes can be downloaded from the run's page on GitHub.
+name: Windows
+
+on:
+  push:
+    branches: [main, windows-support]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install with the one-command installer
+        shell: powershell
+        env:
+          CLIPASK_ZIP: https://github.com/${{ github.repository }}/archive/${{ github.sha }}.zip
+          CLIPASK_NO_START: "1"
+        run: ./install.ps1
+
+      - name: Run the installer again (update path)
+        shell: powershell
+        env:
+          CLIPASK_ZIP: https://github.com/${{ github.repository }}/archive/${{ github.sha }}.zip
+          CLIPASK_NO_START: "1"
+        run: ./install.ps1
+
+      - name: Test ClipAsk
+        shell: powershell
+        run: '& "$env:USERPROFILE\.clipask\.venv\Scripts\python.exe" tests\windows_smoke.py'
+
+      - name: Show ClipAsk's log
+        if: always()
+        shell: powershell
+        run: Get-Content "$env:APPDATA\ClipAsk\ClipAsk.log" -ErrorAction SilentlyContinue
+
+      - name: Save the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: screenshots/

@@ -1,9 +1,15 @@
-rumps>=0.4.0
 pynput>=1.8.1
 keyring>=25.0
 requests>=2.31
-# PyObjC: lets Python use macOS frameworks. rumps and pynput already pull
-# these in; they're listed because ClipAsk also imports them directly.
-pyobjc-framework-Cocoa>=10.0
-pyobjc-framework-Quartz>=10.0
-pyobjc-framework-ApplicationServices>=10.0
+
+# Mac only. PyObjC lets Python use macOS frameworks. rumps and pynput already
+# pull these in; they're listed because ClipAsk also imports them directly.
+rumps>=0.4.0; sys_platform == "darwin"
+pyobjc-framework-Cocoa>=10.0; sys_platform == "darwin"
+pyobjc-framework-Quartz>=10.0; sys_platform == "darwin"
+pyobjc-framework-ApplicationServices>=10.0; sys_platform == "darwin"
+
+# Windows only: the tray icon and clipboard.
+pystray>=0.19; sys_platform == "win32"
+Pillow>=10.1; sys_platform == "win32"
+pyperclip>=1.9; sys_platform == "win32"

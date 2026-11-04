@@ -17,28 +17,27 @@ What this module does, in simple words:
 Things to know:
     - The text goes wherever your cursor is. If you click another window
       while it's typing, the rest goes there.
-    - While you hold ⌘, ⌃, ⌥ or ⇧, typing pauses. Otherwise a held key
-      would combine with typed letters into shortcuts (⌘ + "q" = Quit).
+    - While you hold ⌘, ⌃, ⌥ or ⇧ (Ctrl, Alt, Shift or the Windows key),
+      typing pauses. Otherwise a held key would combine with typed letters
+      into shortcuts (⌘ + "q" = Quit).
     - macOS only lets apps press keys if they have the "Accessibility"
       permission. Without it, the key presses are silently thrown away.
+      Windows needs no permission, but it won't let ClipAsk type into a
+      window that's running as Administrator.
 """
 
 import re
 import threading
 import time
 
-import Quartz
-from ApplicationServices import AXIsProcessTrusted
 from pynput import keyboard
 
-CHARACTERS_PER_WORD = 5
+import hotkey
 
-_HELD_MODIFIER_FLAGS = (
-    Quartz.kCGEventFlagMaskCommand
-    | Quartz.kCGEventFlagMaskControl
-    | Quartz.kCGEventFlagMaskAlternate
-    | Quartz.kCGEventFlagMaskShift
-)
+if not hotkey.IS_WINDOWS:
+    from ApplicationServices import AXIsProcessTrusted
+
+CHARACTERS_PER_WORD = 5
 
 # AI models put code between "fence" lines: ```c on its own line before
 # the code, ``` after it. _CODE_BLOCK finds the code between a pair of
@@ -49,8 +48,8 @@ _CODE_FENCE_LINE = re.compile(r"^\s*```[\w+-]*\s*$\n?", re.MULTILINE)
 
 
 def can_type():
-    """True if macOS lets this app press keys (the Accessibility permission)."""
-    return bool(AXIsProcessTrusted())
+    """True if the system lets this app press keys (on macOS: Accessibility)."""
+    return hotkey.IS_WINDOWS or bool(AXIsProcessTrusted())
 
 
 def seconds_per_character(wpm):
@@ -120,9 +119,5 @@ class Typist:
         on_done(self._stop_requested.is_set())
 
     def _wait_while_modifier_keys_are_held(self):
-        while not self._stop_requested.is_set():
-            # Asks macOS which keys are physically held down right now.
-            flags = Quartz.CGEventSourceFlagsState(Quartz.kCGEventSourceStateHIDSystemState)
-            if not flags & _HELD_MODIFIER_FLAGS:
-                return
+        while not self._stop_requested.is_set() and hotkey.modifiers_held_now():
             time.sleep(0.05)
