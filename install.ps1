@@ -121,12 +121,17 @@ function Install-OfflineAI($VenvPython, $Model) {
         Write-Step "Installing Ollama (the free app that runs AI on this PC)"
         $setup = Join-Path $env:TEMP "OllamaSetup.exe"
         Invoke-WebRequest -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile $setup -UseBasicParsing
+        Write-Host ("    Downloaded the installer ({0:N0} MB). Checking its signature." -f ((Get-Item $setup).Length / 1MB))
         # Only run it if it's really Ollama's installer, with a valid digital signature.
         $signature = Get-AuthenticodeSignature $setup
         if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Subject -notlike "*Ollama*") {
             throw "The downloaded Ollama installer failed the signature check, so it wasn't run."
         }
-        Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+        # Wait for the installer only. (Start-Process -Wait would also wait for
+        # the Ollama app the installer starts at the end, which keeps running.)
+        $installer = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru
+        if (-not $installer.WaitForExit(600000)) { throw "Installing Ollama took more than 10 minutes. Try again, or install it from https://ollama.com/download." }
+        Write-Host "    Ollama is installed."
         $ollama = Find-Ollama
         if (-not $ollama) { throw "Ollama was installed, but ClipAsk can't find it yet. Close this window, open a new one, and run this command again." }
     }
