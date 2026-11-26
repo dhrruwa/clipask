@@ -1,0 +1,8 @@
+#!/bin/sh
+# ClipAsk offline installer for Mac - https://github.com/dhrruwa/clipask
+# Installs ClipAsk plus the free Ollama app and its AI model, so ClipAsk works
+# with no API key and nothing leaves your Mac. Paste this into Terminal:
+#     curl -sL dhrruwa.github.io/clipask/offline | sh
+# (Opened in a web browser? The next line sends you to the project page.)
+# <meta http-equiv="refresh" content="0; url=https://github.com/dhrruwa/clipask">
+curl -fsSL https://raw.githubusercontent.com/dhrruwa/clipask/main/install.sh | CLIPASK_OFFLINE=1 bash

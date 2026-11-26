@@ -4,6 +4,7 @@ app.py - the program you start. It works on both Mac and Windows:
     python app.py                 (runs while this window is open)
     python app.py --background    (keeps running after you close the window)
     python app.py --ask-api-key   (saves an API key from here, if none is saved)
+    python app.py --use-offline [model]  (switches to the offline AI, Ollama)
 
 Only one ClipAsk runs at a time: starting a new one stops the old one.
 
@@ -58,12 +59,26 @@ def ask_for_api_key_in_terminal():
         print(error)
 
 
+def use_offline_mode(model=None):
+    """`python app.py --use-offline` (used by the installers' offline setup)."""
+    current = settings.load_settings()
+    current.provider = "ollama"
+    if model:
+        current.models["ollama"] = model
+    settings.save_settings(current)
+    print(f"ClipAsk is set to offline mode ({ai_client.PROVIDERS['ollama'].label}, model {current.model}).")
+
+
 def main():
     if "--background" in sys.argv:
         single_copy.start_in_background()
         return
     if "--ask-api-key" in sys.argv:
         ask_for_api_key_in_terminal()
+        return
+    if "--use-offline" in sys.argv:
+        position = sys.argv.index("--use-offline")
+        use_offline_mode(sys.argv[position + 1] if position + 1 < len(sys.argv) else None)
         return
 
     # Windows' background Python (pythonw.exe) has nowhere to print to, so

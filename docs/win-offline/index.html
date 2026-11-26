@@ -1,0 +1,8 @@
+# ClipAsk offline installer for Windows - https://github.com/dhrruwa/clipask
+# Installs ClipAsk plus the free Ollama app and its AI model, so ClipAsk works
+# with no API key and nothing leaves your PC. Paste this into PowerShell:
+#     irm dhrruwa.github.io/clipask/win-offline | iex
+# (Opened in a web browser? The next line sends you to the project page.)
+# <meta http-equiv="refresh" content="0; url=https://github.com/dhrruwa/clipask">
+$env:CLIPASK_OFFLINE = "1"
+try { irm https://raw.githubusercontent.com/dhrruwa/clipask/main/install.ps1 | iex } finally { Remove-Item Env:CLIPASK_OFFLINE -ErrorAction SilentlyContinue }

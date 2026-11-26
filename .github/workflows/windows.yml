@@ -61,6 +61,19 @@ jobs:
         shell: powershell
         run: '& "$env:USERPROFILE\.clipask\.venv\Scripts\python.exe" tests\windows_smoke.py'
 
+      - name: Offline setup installs Ollama and answers without any API key
+        shell: powershell
+        env:
+          CLIPASK_ZIP: https://github.com/${{ github.repository }}/archive/${{ github.sha }}.zip
+          CLIPASK_NO_START: "1"
+          CLIPASK_OFFLINE: "1"
+          CLIPASK_MODEL: qwen2.5-coder:0.5b  # a small model, to keep the test quick
+        run: |
+          ./install.ps1
+          if ($LASTEXITCODE -ne 0) { throw "offline install failed" }
+          & "$env:USERPROFILE\.clipask\.venv\Scripts\python.exe" tests\offline_check.py
+          if ($LASTEXITCODE -ne 0) { throw "offline check failed" }
+
       - name: Show ClipAsk's log
         if: always()
         shell: powershell

@@ -8,6 +8,13 @@
 # docs/win/index.html. The long form also works:
 #     irm https://raw.githubusercontent.com/dhrruwa/clipask/main/install.ps1 | iex )
 #
+# For a fully offline setup (no API key: the AI runs on this PC), use:
+#
+#     irm dhrruwa.github.io/clipask/win-offline | iex
+#
+# That also installs the free Ollama app and its AI model (about 5 GB), and
+# switches ClipAsk to offline mode. (It runs this file with CLIPASK_OFFLINE=1.)
+#
 # After that, open a new window and just type:  clipask
 #
 # What it does, step by step:
@@ -16,14 +23,17 @@
 #      it if it's already there. (No internet? It keeps the version it has.)
 #   3. Creates ClipAsk's private Python environment and installs its
 #      libraries. This only happens the first time or when they change.
+#   Offline setup only: installs Ollama, downloads its AI model and
+#      switches ClipAsk to offline mode.
 #   4. Adds the short `clipask` command (once).
 #   5. Asks for your API key if this PC doesn't have one saved yet, and
 #      saves it in the Windows Credential Manager.
 #   6. Starts ClipAsk in the background, so it keeps running after you close
 #      this window. A copy that's already running is stopped first.
 #
-# Settings for testing: CLIPASK_DIR (install folder), CLIPASK_ZIP (where to
-# download from), CLIPASK_NO_START=1 (set up but don't start).
+# Settings: CLIPASK_OFFLINE=1 (offline setup, see above), CLIPASK_MODEL (which
+# offline model). For testing: CLIPASK_DIR (install folder), CLIPASK_ZIP (where
+# to download from), CLIPASK_NO_START=1 (set up but don't start).
 #
 # Everything is inside a function, and errors use `throw` rather than `exit`,
 # because with `irm ... | iex` an `exit` would close your PowerShell window.
@@ -78,6 +88,73 @@ function Stop-ClipAsk {
             Start-Sleep -Seconds 1
         }
     }
+}
+
+# Ollama's own `ollama` command, or $null if Ollama isn't installed.
+function Find-Ollama {
+    $command = Get-Command ollama -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    $path = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
+    if (Test-Path $path) { return $path }
+    return $null
+}
+
+# Ollama answers on this PC at localhost:11434 once it's running.
+function Test-OllamaRunning {
+    try {
+        Invoke-RestMethod -Uri "http://localhost:11434/api/version" -TimeoutSec 2 | Out-Null
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+# Offline setup: Ollama, its AI model, and ClipAsk's offline mode.
+function Install-OfflineAI($VenvPython, $Model) {
+    # The model needs about 5 GB of disk space.
+    $drive = (Get-Item $env:USERPROFILE).PSDrive
+    $freeGb = [math]::Floor($drive.Free / 1GB)
+    if ($freeGb -lt 6) { throw "The offline AI needs about 6 GB of free disk space; this PC has $freeGb GB." }
+
+    $ollama = Find-Ollama
+    if (-not $ollama) {
+        Write-Step "Installing Ollama (the free app that runs AI on this PC)"
+        $setup = Join-Path $env:TEMP "OllamaSetup.exe"
+        Invoke-WebRequest -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile $setup -UseBasicParsing
+        # Only run it if it's really Ollama's installer, with a valid digital signature.
+        $signature = Get-AuthenticodeSignature $setup
+        if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Subject -notlike "*Ollama*") {
+            throw "The downloaded Ollama installer failed the signature check, so it wasn't run."
+        }
+        Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+        $ollama = Find-Ollama
+        if (-not $ollama) { throw "Ollama was installed, but ClipAsk can't find it yet. Close this window, open a new one, and run this command again." }
+    }
+
+    if (-not (Test-OllamaRunning)) {
+        Write-Step "Starting Ollama"
+        $trayApp = Join-Path (Split-Path $ollama) "ollama app.exe"
+        if (Test-Path $trayApp) {
+            Start-Process -FilePath $trayApp
+        } else {
+            Start-Process -FilePath $ollama -ArgumentList "serve" -WindowStyle Hidden
+        }
+        foreach ($second in 1..60) {
+            if (Test-OllamaRunning) { break }
+            Start-Sleep -Seconds 1
+        }
+        if (-not (Test-OllamaRunning)) { throw "Ollama didn't start. Open the Ollama app, then run this command again." }
+    }
+
+    $downloaded = (Invoke-Quietly $ollama @("list")) | ForEach-Object { ($_ -split "\s+")[0] }
+    if ($downloaded -contains $Model) {
+        Write-Host "    The offline AI model ($Model) is already downloaded."
+    } else {
+        Write-Step "Downloading the offline AI model $Model (about 5 GB, this takes a while)"
+        & $ollama pull $Model
+        if ($LASTEXITCODE -ne 0) { throw "Couldn't download the AI model. Run this command again to continue where it stopped." }
+    }
+    & $VenvPython app.py --use-offline $Model
 }
 
 function Install-ClipAsk {
@@ -145,6 +222,11 @@ function Install-ClipAsk {
         & $venvPython -m pip install --quiet -r requirements.txt
         if ($LASTEXITCODE -ne 0) { throw "Couldn't install ClipAsk's libraries." }
         Copy-Item "requirements.txt" $installedList -Force
+    }
+
+    if ($env:CLIPASK_OFFLINE -eq "1") {
+        $model = if ($env:CLIPASK_MODEL) { $env:CLIPASK_MODEL } else { "qwen2.5-coder:7b" }
+        Install-OfflineAI $venvPython $model
     }
 
     # 4. The `clipask` command: a small file in a folder on your PATH.
