@@ -36,6 +36,9 @@ def ask_for_api_key_in_terminal():
 
     provider = settings.load_settings().provider
     info = ai_client.PROVIDERS[provider]
+    if not info.needs_key:
+        print(f"{info.label} needs no API key.")
+        return
     try:
         if settings.get_api_key(provider):
             print(f"A {info.label} API key is already saved on this computer.")

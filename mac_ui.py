@@ -96,6 +96,8 @@ class MacUI(rumps.App):
         self.api_keys_menu = rumps.MenuItem("API Keys")
         self.api_key_items = {}  # provider id -> its menu item
         for provider_id, info in ai_client.PROVIDERS.items():
+            if not info.needs_key:
+                continue
             item = rumps.MenuItem(f"{info.label}…", callback=self.on_set_api_key)
             self.api_keys_menu.add(item)
             self.api_key_items[provider_id] = item

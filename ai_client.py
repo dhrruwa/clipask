@@ -45,7 +45,10 @@ MAX_ANSWER_TOKENS = 1024
 class ProviderInfo:
     label: str  # Name shown in the menu
     default_model: str  # Model used until you choose another one
-    key_url: str  # Web page where you can create an API key
+    key_url: str  # Web page where you can create an API key (or get the app)
+    needs_key: bool = True  # False for an AI running on this computer
+    is_local: bool = False  # True if questions never leave this computer
+    timeout: int = TIMEOUT_SECONDS  # seconds to wait for an answer
 
 
 # The providers ClipAsk knows how to talk to. The keys ("openai", ...) are
@@ -72,7 +75,20 @@ PROVIDERS = {
         default_model="openai/gpt-oss-120b",
         key_url="https://console.groq.com/keys",
     ),
+    # Ollama runs AI models on this computer: no API key, no internet, and
+    # your questions never leave the computer. The first answer after a
+    # while waits for the model to load into memory, so it gets more time.
+    "ollama": ProviderInfo(
+        label="Offline (Ollama)",
+        default_model="qwen2.5-coder:7b",
+        key_url="https://ollama.com/download",
+        needs_key=False,
+        is_local=True,
+        timeout=120,
+    ),
 }
+
+OLLAMA_URL = "http://localhost:11434/v1/chat/completions"
 
 
 class AIError(Exception):
@@ -108,14 +124,15 @@ def ask(provider, model, api_key, question, system_prompt=""):
     """
     if provider not in PROVIDERS:
         raise AIError(f"Unknown AI provider: {provider!r}")
-    label = PROVIDERS[provider].label
+    info = PROVIDERS[provider]
+    label = info.label
     build_request, extract_answer = _PROVIDER_FUNCTIONS[provider]
     url, headers, body = build_request(model.strip(), api_key, question, system_prompt.strip())
 
     # Step 1: send the request. If the service says it's overloaded,
     # wait a moment and try again, a few times, before giving up.
     for attempt in range(1 + len(OVERLOADED_RETRY_WAITS)):
-        response = _send(label, url, headers, body)
+        response = _send(info, model, url, headers, body)
         if response.status_code not in _OVERLOADED_STATUSES or attempt == len(OVERLOADED_RETRY_WAITS):
             break
         time.sleep(OVERLOADED_RETRY_WAITS[attempt])
@@ -139,19 +156,26 @@ def ask(provider, model, api_key, question, system_prompt=""):
     return answer.strip()
 
 
-def _send(label, url, headers, body):
+def _send(info, model, url, headers, body):
     """Send one request. Raises AIError if no reply arrives at all."""
+    label = info.label
     try:
-        return requests.post(url, headers=headers, json=body, timeout=TIMEOUT_SECONDS)
+        return requests.post(url, headers=headers, json=body, timeout=info.timeout)
     except requests.exceptions.Timeout:
         raise AIError(
-            f"{label} didn't answer within {TIMEOUT_SECONDS} seconds.\n\n"
+            f"{label} didn't answer within {info.timeout} seconds.\n\n"
             "Try again, ask a shorter question, or choose a faster model.",
             can_try_backup=True,
         ) from None
     except requests.exceptions.SSLError as error:
         raise AIError(f"The secure connection to {label} failed.\n\nDetails: {error}") from None
     except requests.exceptions.ConnectionError:
+        if info.is_local:
+            raise AIError(
+                "Ollama isn't running, so the offline AI can't answer.\n\n"
+                "Open the Ollama app (or install it from https://ollama.com/download), then try again. "
+                f"If it's new, also download the model once in Terminal:  ollama pull {model}"
+            ) from None
         raise AIError(
             f"Couldn't connect to {label}.\n\nCheck your internet connection and try again."
         ) from None
@@ -247,12 +271,23 @@ def _groq_request(model, api_key, question, system_prompt):
     return "https://api.groq.com/openai/v1/chat/completions", headers, body
 
 
+# ---------------------------------------------------------------------------
+# Ollama  (runs on this computer; uses the same request format as OpenAI)
+# ---------------------------------------------------------------------------
+
+
+def _ollama_request(model, api_key, question, system_prompt):
+    _, _, body = _openai_request(model, api_key, question, system_prompt)
+    return OLLAMA_URL, {}, body
+
+
 # Which builder/extractor pair belongs to which provider.
 _PROVIDER_FUNCTIONS = {
     "openai": (_openai_request, _openai_answer),
     "anthropic": (_anthropic_request, _anthropic_answer),
     "gemini": (_gemini_request, _gemini_answer),
     "groq": (_groq_request, _openai_answer),
+    "ollama": (_ollama_request, _openai_answer),
 }
 
 
@@ -268,6 +303,8 @@ def _describe_http_error(label, model, response, data):
 
     if status in (401, 403) or "api key" in details.lower():
         hint = "Your API key was rejected. Set a new one from the ClipAsk menu."
+    elif status == 404 and label == PROVIDERS["ollama"].label:
+        hint = f"The model \"{model}\" isn't downloaded yet. Download it once in Terminal:  ollama pull {model}"
     elif status == 404:
         hint = f"The model \"{model}\" wasn't found. Check the model name in the ClipAsk menu."
     elif status == 429:

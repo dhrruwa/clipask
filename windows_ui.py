@@ -430,7 +430,8 @@ class WindowsUI:
         ]
         key_items = [
             Item(key_text(provider), self._on_click(brain.set_api_key, provider))
-            for provider in ai_client.PROVIDERS
+            for provider, info in ai_client.PROVIDERS.items()
+            if info.needs_key
         ]
         return Menu(
             Item(ask_text, self._on_click(brain.ask_or_stop)),

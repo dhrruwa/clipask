@@ -10,7 +10,7 @@ A tiny menu-bar (Mac) and tray (Windows) app: copy a question, click where you w
 | **API keys are stored in** | macOS Keychain | Windows Credential Manager |
 
 - Press the shortcut again to stop typing.
-- Works with **Google Gemini** and **Groq** (both have free tiers), or **OpenAI** and **Anthropic (Claude)** (paid). You choose in the menu.
+- Works with **Google Gemini** and **Groq** (both have free tiers), **OpenAI** and **Anthropic (Claude)** (paid), or fully offline with **Ollama** (free, no API key). You choose in the menu.
 - If the chosen service is overloaded, ClipAsk automatically asks the other free one (Gemini ↔ Groq), as long as you've saved a key for it.
 - API keys are never stored in a plain file.
 - Errors always appear in a small floating window, never typed into your document. The window scrolls if the text is long. **Esc** closes it; the **Copy** button or the copy shortcut copies it.
@@ -79,6 +79,23 @@ To make a single `ClipAsk.exe`, run this in the `.clipask` folder (it has to be 
 .venv\Scripts\pip install pyinstaller
 .venv\Scripts\pyinstaller --noconsole --onefile --name ClipAsk --hidden-import pystray._win32 --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 --hidden-import keyring.backends.Windows app.py
 ```
+
+## Fully offline, with no API key (Ollama)
+
+ClipAsk can use an AI that runs on your own computer, through the free **Ollama** app. Then no API key is needed, nothing goes over the internet, and your questions never leave the computer. That makes it the right choice for confidential work.
+
+1. Install Ollama from <https://ollama.com/download> and open it once (on a Mac its icon appears in the menu bar).
+2. Download the AI model, once (about 5 GB). In Terminal or PowerShell:
+   ```
+   ollama pull qwen2.5-coder:7b
+   ```
+3. In ClipAsk's menu, choose **Provider → Offline (Ollama)**.
+
+That's all; use ClipAsk as usual. Things to know:
+
+- **Quality and speed depend on your computer.** `qwen2.5-coder:7b` is good at everyday code and runs well on a Mac with 16 GB of memory. On a stronger machine, `qwen2.5-coder:14b` gives better answers (download it, then set it with **Model…**). The first answer after a break takes longer while the model loads, so ClipAsk waits up to 2 minutes for it.
+- **No backup.** In offline mode ClipAsk never falls back to Gemini or Groq, even if you've saved their keys, so nothing leaves your computer.
+- **Ollama must be running.** If it isn't, ClipAsk tells you so instead of answering.
 
 ## What's in the folder
 

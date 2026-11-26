@@ -134,6 +134,8 @@ class Assistant:
         Only free providers are used as backups, so a paid service is never
         used without you choosing it, and only if its key is saved.
         """
+        if ai_client.PROVIDERS[self.settings.provider].is_local:
+            return None  # offline means offline: never send questions to the internet
         for provider in BACKUP_PROVIDERS:
             if provider != self.settings.provider and self.has_api_key(provider):
                 return provider
@@ -144,6 +146,8 @@ class Assistant:
         backup = self.backup_provider()
         if backup:
             return f"Backup If Busy: {ai_client.PROVIDERS[backup].label}"
+        if ai_client.PROVIDERS[self.settings.provider].is_local:
+            return "Backup If Busy: none (offline)"
         return "Backup If Busy: none (add a Groq key)"
 
     # ------------------------------------------------------------------
@@ -189,7 +193,7 @@ class Assistant:
         except settings.SettingsError as error:
             self.show_error(str(error))
             return
-        if not api_key:
+        if not api_key and info.needs_key:
             self.show_error(
                 f"No {info.label} API key is saved yet.\n\n"
                 f"{OPEN_MENU_HINT} → API Keys → \"{info.label}…\" and paste your key.\n\n"
@@ -198,7 +202,7 @@ class Assistant:
             return
 
         # Who to ask: the chosen provider first, then the backup (if any).
-        attempts = [(provider, self.settings.model, api_key)]
+        attempts = [(provider, self.settings.model, api_key or "")]
         backup = self.backup_provider()
         if backup:
             try:
